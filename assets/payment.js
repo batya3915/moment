@@ -4,9 +4,10 @@ var paymentCheckInterval=null;
 
 async function checkPaymentStatus(){
 try{
-const userId=lsGet('userId')||('user_'+Date.now()+'_'+Math.random().toString(36).substr(2,9));
-if(!lsGet('userId'))lsSet('userId',userId);
-const r=await withTimeout(fetch(SERVER_URL+'?action=check-status&userId='+userId),6000);
+const tg=typeof PLAT!=='undefined'&&PLAT.kind==='tg'&&PLAT.tg;
+const url=SERVER_URL+'?action=check-status';
+const options=tg?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({initData:tg.initData||''})}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({userId:myUserId()})};
+const r=await withTimeout(fetch(url,options),6000);
 if(r.ok){const d=await r.json();
 paymentStatus.paid=!!d.paid;
 paymentStatus.freeUsed=paymentStatus.freeUsed||!!d.freeUsed}
@@ -14,16 +15,16 @@ paymentStatus.freeUsed=paymentStatus.freeUsed||!!d.freeUsed}
 
 async function createPayment(){
 try{
-const userId=lsGet('userId')||('user_'+Date.now()+'_'+Math.random().toString(36).substr(2,9));
-if(!lsGet('userId'))lsSet('userId',userId);
-const r=await withTimeout(fetch(SERVER_URL+'?action=create-payment',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({userId:userId,amount:(typeof CFG!=='undefined'&&CFG.proPriceRub)?CFG.proPriceRub:149})}),8000);
-if(r.ok){const d=await r.json();if(d.paymentId)lsSet('lastPaymentId',d.paymentId);return d.confirmationUrl}
+const userId=myUserId();
+const r=await withTimeout(fetch(SERVER_URL+'?action=create-payment',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({userId:userId})}),8000);
+if(r.ok){const d=await r.json();if(d.paymentId)lsSet('lastPaymentId',d.paymentId);return d.confirmationUrl||null}
 }catch(e){}
 return null}
 
 async function checkPaymentById(paymentId){
-try{const r=await withTimeout(fetch(SERVER_URL+'?action=check-payment&paymentId='+paymentId),6000);
-if(r.ok){const d=await r.json();return d.paid||d.status==='succeeded'}}catch(e){}
+try{const q=new URLSearchParams({paymentId:paymentId,userId:myUserId()});
+const r=await withTimeout(fetch(SERVER_URL+'?action=check-payment&'+q.toString()),6000);
+if(r.ok){const d=await r.json();return !!d.paid}}catch(e){}
 return false}
 
 function startPaymentCheck(){

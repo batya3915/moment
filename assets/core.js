@@ -449,7 +449,7 @@ b.onclick=function(){var a=document.createElement('a');a.href=cn.toDataURL('imag
 box.firstChild.appendChild(b)}
 
 var secretPayload=null,secretURL='',secretMode='local',revealB=null,revealP=null,revealCn=null,revealIv=null,rTotal=10,rUnlock=0,cStarted=false,RC=326.726,secAnim='none',revealA='none',secEffect='none',revealE='none';
-var secretCreating=false;
+var secretCreating=false,secretFetchPending=false;
 function setRing(f){var r=$('#rRing');if(r)r.style.strokeDashoffset=String(RC*(1-Math.max(0,Math.min(1,f))))}
 function readSecret(){var n=$('#sName').value.trim(),t=$('#sText').value.trim(),s=parseInt($('#sSec').value,10);
 if(!isFinite(s))s=10;s=Math.max(3,Math.min(3600,s));
@@ -487,16 +487,19 @@ if(p.e&&p.e!=='none')o.e=p.e;
 if(p.m==='date'){o.m='date';o.at=p.at}
 if(p.mu&&p.mu!=='none'){o.mu=p.mu;o.mf=p.mf}
 return o}
-async function saveSecretRemote(p){var uid=lsGet('userId')||('user_'+Date.now()+'_'+Math.random().toString(36).slice(2,9));
-if(!lsGet('userId'))lsSet('userId',uid);
-var r=await withTimeout(fetch(SERVER_URL+'?action=save-secret',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({userId:uid,data:p})}),5000);
-if(!r.ok)throw new Error('http '+r.status);var d=await r.json();
+async function saveSecretRemote(p){var tg=typeof PLAT!=='undefined'&&PLAT.kind==='tg'&&PLAT.tg;
+var payload=tg?{initData:tg.initData||'',data:p}:{userId:myUserId(),data:p};
+var r=await withTimeout(fetch(SERVER_URL+'?action=save-secret',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}),5000);
+if(!r.ok){var err=new Error('http '+r.status);err.status=r.status;throw err}var d=await r.json();
 if(!d||typeof d.token!=='string'||!d.token)throw new Error('bad payload');return d.token}
 function saveSecretLocal(p){var key=randomBytes(16);return encPayload(p,key).then(function(blob){return 'l.'+blob+'.'+b64bytes(key)})}
 function loadSecretFromHash(raw){if(!raw)return Promise.resolve(null);
 if(raw.indexOf('l.')===0){var rest=raw.slice(2);var ix=rest.lastIndexOf('.');
 return decPayload(rest.slice(0,ix),unb64bytes(rest.slice(ix+1))).catch(function(){return null})}
-return withTimeout(fetch(SERVER_URL+'?action=get-secret&token='+encodeURIComponent(raw)),5000).then(function(r){if(!r.ok)return null;return r.json()}).then(function(d){return d&&d.data?d.data:null}).catch(function(){return null})}
+return withTimeout(fetch(SERVER_URL+'?action=get-secret&token='+encodeURIComponent(raw)),5000).then(function(r){if(!r.ok)return null;return r.json()}).then(function(d){
+if(!d||!d.data)return null;
+if(d.locked)return{m:d.data.m||'timer',d:d.data.d,at:d.data.at,s:d.data.s||0,__locked:true,__token:raw,__unlockAt:Number(d.unlockAt)};
+return d.data}).catch(function(){return null})}
 function secretCard(p){var c=defCard('bday');c.name=p.n;c.text=p.t;c.style=p.s||0;c.stickers=[{e:'🎁',x:15,y:14},{e:'✨',x:85,y:15}];return c}
 var secPrevCn=null;
 function updateSecretPreview(){var p=readSecret();$('#sCount').textContent=$('#sText').value.length;
@@ -524,7 +527,9 @@ consumeFree=true;freeMessage='Первая бесплатно: открытие 
 p.d=Math.min(p.d,5);p.a='none';p.e='none';consumeFree=true;freeMessage='Первая бесплатно: таймер 5 с, без эффектов'}}
 secretPayload=p;var token=null,mode='local';
 var pack=compactPayload(p);
-try{token=await saveSecretRemote(pack);mode='remote'}catch(e){try{token=await saveSecretLocal(pack);mode='local'}catch(e2){toast('Не удалось создать ссылку');return}}
+try{token=await saveSecretRemote(pack);mode='remote'}catch(e){if(e&&e.status>=400&&e.status<500){toast(e.status===403?'Нужен PRO или доступная бесплатная попытка':'Не удалось проверить доступ');return}
+if(PRO){toast('Для PRO нужна связь с сервером');return}
+try{token=await saveSecretLocal(pack);mode='local'}catch(e2){toast('Не удалось создать ссылку');return}}
 secretMode=mode;secretURL=location.href.split('#')[0]+'#s='+token;
 if(consumeFree){FREE_USED=true;lsSet('freeUsed','true');toast(freeMessage)}
 $('#sLink').textContent=secretURL;var L=secretURL.length,ok=L<600;
@@ -557,6 +562,14 @@ function tickReveal(){var ms=rUnlock-Date.now(),left=Math.max(0,Math.ceil(ms/100
 setRing(rTotal>0?Math.max(0,ms/1000)/rTotal:0);
 if(revealP&&revealP.m==='date'){var db=document.getElementById('rDateBig');if(db)db.textContent=fmtLeft(ms);
 var ds=document.getElementById('rDateSub');if(ds)ds.textContent='до открытия осталось'}
+if(ms<=0&&revealP&&revealP.__locked){
+if(secretFetchPending)return;secretFetchPending=true;
+loadSecretFromHash(revealP.__token).then(function(p){secretFetchPending=false;
+if(p&&!p.__locked){renderReveal(p);cStarted=true;rTotal=1;rUnlock=Date.now();tickReveal();return}
+if(p&&p.__locked)revealP=p;
+rUnlock=p&&p.__unlockAt>Date.now()?p.__unlockAt:Date.now()+1000;rTotal=Math.max(1,Math.ceil((rUnlock-Date.now())/1000));
+revealIv=setInterval(tickReveal,250)}).catch(function(){secretFetchPending=false;rUnlock=Date.now()+1000;revealIv=setInterval(tickReveal,250)});
+return}
 if(ms<=0){clearInterval(revealIv);revealIv=null;$('#reveal').classList.remove('waiting');$('#reveal').classList.add('open');
 var host=$('#revealCard');host.innerHTML='';revealB=secretCard(revealP||{n:'',t:'',d:10});
 var cn=cardEl(revealB);host.appendChild(cn);revealCn=cn;
@@ -577,6 +590,8 @@ drawCard(revealCn.getContext('2d'),revealCn.width,revealCn.height,revealB,reveal
 if(t<dur/1000+0.3)requestAnimationFrame(step)}
 requestAnimationFrame(step)}
 function beginCountdown(p,key,test){if(cStarted)return;cStarted=true;clearInterval(revealIv);
+if(p&&p.__locked){rUnlock=Number(p.__unlockAt)||Date.now()+1000;rTotal=Math.max(1,Math.ceil((rUnlock-Date.now())/1000));
+$('#rHint').textContent='наберись терпения 😉';tickReveal();if(rUnlock>Date.now())revealIv=setInterval(tickReveal,250);return}
 if(p&&p.m==='date'){
 var at=Number(p.at)||0;if(!at)at=Date.now()+10000;
 rUnlock=at;rTotal=Math.max(1,Math.round((at-Date.now())/1000));
