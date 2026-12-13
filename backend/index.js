@@ -13,9 +13,6 @@ const ENV = {
   YK_SHOP: process.env.YOOKASSA_SHOP_ID || process.env.SHOP_ID || process.env.SHOPID || '',
   YK_SECRET: process.env.YOOKASSA_SECRET_KEY || process.env.SECRET_KEY || process.env.SHOP_SECRET || '',
   YK_PRICE_RUB: Number(process.env.YOOKASSA_PRICE_RUB || '149'),
-  RESEND_API_KEY: process.env.RESEND_API_KEY || '',
-  AUTH_FROM_EMAIL: process.env.AUTH_FROM_EMAIL || '',
-  SESSION_SECRET: process.env.SESSION_SECRET || '',
   RETURN_URL: process.env.RETURN_URL || 'https://batya3915.github.io/moment/',
   STARS_PRICE: Number(process.env.STARS_PRICE || '100')
 };
@@ -26,7 +23,6 @@ const envReport = () => ({
   tgWebhook: !!ENV.TG_WEBHOOK_SECRET,
   kv: hasKV(),
   yk: !!(ENV.YK_SHOP && ENV.YK_SECRET),
-  emailAuth: !!(ENV.RESEND_API_KEY && ENV.AUTH_FROM_EMAIL && ENV.SESSION_SECRET),
   stars: ENV.STARS_PRICE
 });
 
@@ -36,7 +32,7 @@ function resp(statusCode, body) {
     headers: {
       'Content-Type': 'application/json',
       'Access-Control-Allow-Origin': '*',
-      'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Telegram-Bot-Api-Secret-Token',
+      'Access-Control-Allow-Headers': 'Content-Type, X-Telegram-Bot-Api-Secret-Token',
       'Access-Control-Allow-Methods': 'GET,POST,OPTIONS'
     },
     body: JSON.stringify(body)
@@ -102,64 +98,6 @@ async function kvGet(key) {
 async function kvPut(key, value) {
   const response = await kvReq('PUT', key, JSON.stringify(value));
   if (!response.ok) throw new Error('KV write failed');
-}
-
-async function kvDelete(key) {
-  const response = await kvReq('DELETE', key);
-  if (!response.ok && response.status !== 404) throw new Error('KV delete failed');
-}
-
-function emailKey(email) {
-  return sha(email.trim().toLowerCase());
-}
-
-function sessionHash(token) {
-  return crypto.createHash('sha256').update(token, 'utf8').digest('hex');
-}
-
-async function authenticatedUser(event, body, query) {
-  const authorization = header(event, 'Authorization');
-  if (authorization) {
-    const match = /^Bearer ([A-Za-z0-9_-]{40,100})$/.exec(authorization);
-    if (!match) return { error: 401 };
-    const session = await kvGet('sessions/' + sessionHash(match[1]));
-    if (!session || session.expiresAt <= Date.now()) return { error: 401 };
-    const requestedUserId = body.userId || query.userId;
-    if (requestedUserId && requestedUserId !== session.userId) return { error: 403 };
-    return { userId: session.userId, email: session.email, sessionToken: match[1] };
-  }
-
-  const userId = validateUserId(body.userId || query.userId);
-  if (!userId) return { error: 401 };
-  if (await kvGet('users/' + userId)) return { error: 401 };
-  return { userId, email: null, sessionToken: null };
-}
-
-async function sendLoginCode(email, code) {
-  if (!ENV.RESEND_API_KEY || !ENV.AUTH_FROM_EMAIL) {
-    throw new Error('Email authentication is not configured');
-  }
-  const response = await fetch('https://api.resend.com/emails', {
-    method: 'POST',
-    headers: {
-      Authorization: 'Bearer ' + ENV.RESEND_API_KEY,
-      'Content-Type': 'application/json'
-    },
-    body: JSON.stringify({
-      from: ENV.AUTH_FROM_EMAIL,
-      to: [email],
-      subject: 'Код входа в Момент',
-      text: 'Код входа: ' + code + '\n\nКод действует 10 минут. Если вы не запрашивали вход, проигнорируйте это письмо.'
-    })
-  });
-  if (!response.ok) throw new Error('Email delivery failed');
-}
-
-async function issueSession(userId, email) {
-  const token = crypto.randomBytes(32).toString('base64url');
-  const expiresAt = Date.now() + 30 * 86400000;
-  await kvPut('sessions/' + sessionHash(token), { userId, email, expiresAt });
-  return { sessionToken: token, userId, email, expiresAt };
 }
 
 function tgUser(initData) {
@@ -413,130 +351,15 @@ async function handler(event) {
   if (action === 'ping') return resp(200, { ok: true, env: envReport() });
 
   try {
-    if (action === 'auth-request') {
-      const email = String(body.email || '').trim().toLowerCase();
-      const userId = validateUserId(body.userId);
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254 || !userId) {
-        return resp(400, { error: 'Укажи корректный email' });
-      }
-      if (!ENV.SESSION_SECRET) throw new Error('Email authentication is not configured');
-
-      const digest = emailKey(email);
-      const rateKey = 'auth-rate/' + digest;
-      const previous = await kvGet(rateKey);
-      const now = Date.now();
-      const sourceIp = event && event.requestContext && event.requestContext.identity &&
-        event.requestContext.identity.sourceIp;
-      if (sourceIp) {
-        const ipKey = 'auth-ip-rate/' + sha(sourceIp);
-        const ipRate = await kvGet(ipKey);
-        if (ipRate && now - ipRate.windowStart < 3600000 && ipRate.count >= 10) {
-          return resp(429, { error: 'Слишком много запросов с этого устройства. Попробуй позже' });
-        }
-        await kvPut(ipKey, {
-          windowStart: ipRate && now - ipRate.windowStart < 3600000 ? ipRate.windowStart : now,
-          count: ipRate && now - ipRate.windowStart < 3600000 ? ipRate.count + 1 : 1
-        });
-      }
-      if (previous && now - previous.lastSentAt < 60000) {
-        return resp(429, { error: 'Подожди минуту перед повторным запросом' });
-      }
-      if (previous && now - previous.windowStart < 3600000 && previous.count >= 5) {
-        return resp(429, { error: 'Достигнут лимит запросов. Попробуй позже' });
-      }
-
-      const code = String(crypto.randomInt(10000000, 100000000));
-      const challenge = {
-        email,
-        userId,
-        codeHash: hmac(ENV.SESSION_SECRET, digest + ':' + code).toString('hex'),
-        attempts: 0,
-        expiresAt: now + 10 * 60000
-      };
-      await kvPut('auth-challenges/' + digest, challenge);
-      await kvPut(rateKey, {
-        windowStart: previous && now - previous.windowStart < 3600000 ? previous.windowStart : now,
-        count: previous && now - previous.windowStart < 3600000 ? previous.count + 1 : 1,
-        lastSentAt: now
-      });
-      try {
-        await sendLoginCode(email, code);
-      } catch (error) {
-        await kvDelete('auth-challenges/' + digest);
-        throw error;
-      }
-      return resp(200, { ok: true });
-    }
-
-    if (action === 'auth-verify') {
-      const email = String(body.email || '').trim().toLowerCase();
-      const code = String(body.code || '').trim();
-      const candidateUserId = validateUserId(body.userId);
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254 ||
-          !/^\d{8}$/.test(code) || !candidateUserId) {
-        return resp(400, { error: 'Проверь email и код' });
-      }
-      if (!ENV.SESSION_SECRET) throw new Error('Email authentication is not configured');
-
-      const digest = emailKey(email);
-      const challenge = await kvGet('auth-challenges/' + digest);
-      if (!challenge || challenge.expiresAt <= Date.now()) {
-        return resp(400, { error: 'Код истёк. Запроси новый' });
-      }
-      if (challenge.attempts >= 5) {
-        await kvDelete('auth-challenges/' + digest);
-        return resp(429, { error: 'Слишком много попыток. Запроси новый код' });
-      }
-      const codeHash = hmac(ENV.SESSION_SECRET, digest + ':' + code).toString('hex');
-      if (!safeEqualHex(challenge.codeHash, codeHash)) {
-        challenge.attempts += 1;
-        await kvPut('auth-challenges/' + digest, challenge);
-        return resp(400, { error: 'Неверный код' });
-      }
-
-      const existing = await kvGet('email-index/' + digest);
-      const userId = existing ? existing.userId : challenge.userId;
-      const linkedEmail = await kvGet('users/' + userId);
-      if (linkedEmail && linkedEmail.email !== email) {
-        await kvDelete('auth-challenges/' + digest);
-        return resp(409, { error: 'Этот аккаунт уже связан с другим email' });
-      }
-      await kvPut('email-index/' + digest, { userId, email });
-      await kvPut('users/' + userId, { email, linkedAt: linkedEmail ? linkedEmail.linkedAt : Date.now() });
-      await kvDelete('auth-challenges/' + digest);
-      return resp(200, await issueSession(userId, email));
-    }
-
-    if (action === 'auth-status') {
-      const authorization = header(event, 'Authorization');
-      const match = /^Bearer ([A-Za-z0-9_-]{40,100})$/.exec(authorization || '');
-      if (!match) return resp(401, { error: 'Войди в аккаунт' });
-      const session = await kvGet('sessions/' + sessionHash(match[1]));
-      if (!session || session.expiresAt <= Date.now()) return resp(401, { error: 'Сессия истекла' });
-      return resp(200, { userId: session.userId, email: session.email, expiresAt: session.expiresAt });
-    }
-
-    if (action === 'auth-logout') {
-      const authorization = header(event, 'Authorization');
-      const match = /^Bearer ([A-Za-z0-9_-]{40,100})$/.exec(authorization || '');
-      if (!match) return resp(401, { error: 'Войди в аккаунт' });
-      await kvDelete('sessions/' + sessionHash(match[1]));
-      return resp(200, { ok: true });
-    }
-
     if (action === 'create-payment') {
-      const account = await authenticatedUser(event, body, query);
-      if (account.error) return resp(account.error, { error: 'Войди в аккаунт для оплаты' });
-      if (!account.email) return resp(401, { error: 'Подтверди email перед оплатой' });
-      const userId = account.userId;
+      const userId = validateUserId(body.userId || query.userId);
+      if (!userId) return resp(400, { error: 'Invalid userId' });
       return resp(200, await ykCreate(userId));
     }
 
     if (action === 'check-payment') {
       const paymentId = String(query.paymentId || body.paymentId || '');
-      const account = await authenticatedUser(event, body, query);
-      if (account.error) return resp(account.error, { paid: false, error: 'Войди в аккаунт' });
-      const userId = account.userId;
+      const userId = validateUserId(body.userId || query.userId);
       if (!/^[A-Za-z0-9_-]{1,100}$/.test(paymentId) || !userId) {
         return resp(400, { paid: false, error: 'Invalid payment details' });
       }
@@ -547,11 +370,10 @@ async function handler(event) {
     if (action === 'check-status') {
       const initData = body.initData || query.initData || '';
       const telegramUser = initData ? tgUser(initData) : null;
-      const account = initData
-        ? { userId: telegramUser ? String(telegramUser.id) : null, error: telegramUser ? null : 401 }
-        : await authenticatedUser(event, body, query);
-      if (account.error || !account.userId) return resp(account.error || 401, { error: 'Войди в аккаунт' });
-      const userId = account.userId;
+      const userId = initData
+        ? (telegramUser ? String(telegramUser.id) : null)
+        : validateUserId(body.userId || query.userId);
+      if (!userId) return resp(401, { error: 'Authentication required' });
       const paid = await kvGet('paid/' + userId);
       const free = await kvGet('free/' + userId);
       return resp(200, { paid: !!(paid && paid.paid), freeUsed: !!free });
@@ -560,11 +382,10 @@ async function handler(event) {
     if (action === 'save-secret') {
       const initData = body.initData || query.initData || '';
       const telegramUser = initData ? tgUser(initData) : null;
-      const account = initData
-        ? { userId: telegramUser ? String(telegramUser.id) : null, error: telegramUser ? null : 401 }
-        : await authenticatedUser(event, body, query);
-      if (account.error || !account.userId) return resp(account.error || 401, { error: 'Войди в аккаунт' });
-      const userId = account.userId;
+      const userId = initData
+        ? (telegramUser ? String(telegramUser.id) : null)
+        : validateUserId(body.userId || query.userId);
+      if (!userId) return resp(401, { error: 'Authentication required' });
       const data = body.data;
       if (!data || typeof data.n !== 'string' || typeof data.t !== 'string' ||
           data.n.length > 60 || data.t.length > 600 ||
