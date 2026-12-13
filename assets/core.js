@@ -90,13 +90,14 @@ function openSheet(s){lastFocus=document.activeElement;$('#scrim').classList.add
 var f=el.querySelector('button,input,select,textarea,[tabindex]:not([tabindex="-1"])');if(f){try{f.focus()}catch(e){}}}
 function closeSheets(){$('#scrim').classList.remove('show');$$('.sheet').forEach(function(s){s.classList.remove('show');s.setAttribute('aria-hidden','true')});
 if(lastFocus&&lastFocus.focus){try{lastFocus.focus()}catch(e){}}lastFocus=null}
-function topLayer(){var m=$('#paymentModal');if(m&&m.classList.contains('open'))return m;
+function topLayer(){var a=$('#authModal');if(a&&a.classList.contains('open'))return a;var m=$('#paymentModal');if(m&&m.classList.contains('open'))return m;
 var sh=$$('.sheet.show');if(sh.length)return sh[sh.length-1];
 if($('#animOverlay').classList.contains('show'))return $('#animOverlay');
 if($('#vidOverlay').classList.contains('show'))return $('#vidOverlay');return null}
 document.addEventListener('keydown',function(e){
 if(e.key==='Escape'){var lay=topLayer();
 if(lay&&lay.id==='paymentModal'){hidePaymentModal();return}
+if(lay&&lay.id==='authModal'){closeAuthModal();return}
 if(lay&&lay.id==='animOverlay'){closeAnim();return}
 if(lay&&lay.id==='vidOverlay'){cancelVideo();return}
 if(lay&&lay.classList.contains('sheet')){closeSheets();return}
@@ -489,7 +490,8 @@ if(p.mu&&p.mu!=='none'){o.mu=p.mu;o.mf=p.mf}
 return o}
 async function saveSecretRemote(p){var tg=typeof PLAT!=='undefined'&&PLAT.kind==='tg'&&PLAT.tg;
 var payload=tg?{initData:tg.initData||'',data:p}:{userId:myUserId(),data:p};
-var r=await withTimeout(fetch(SERVER_URL+'?action=save-secret',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}),5000);
+var headers=Object.assign({'Content-Type':'application/json'},authHeaders());
+var r=await withTimeout(fetch(SERVER_URL+'?action=save-secret',{method:'POST',headers:headers,body:JSON.stringify(payload)}),5000);
 if(!r.ok){var err=new Error('http '+r.status);err.status=r.status;throw err}var d=await r.json();
 if(!d||typeof d.token!=='string'||!d.token)throw new Error('bad payload');return d.token}
 function saveSecretLocal(p){var key=randomBytes(16);return encPayload(p,key).then(function(blob){return 'l.'+blob+'.'+b64bytes(key)})}
@@ -527,7 +529,8 @@ consumeFree=true;freeMessage='Первая бесплатно: открытие 
 p.d=Math.min(p.d,5);p.a='none';p.e='none';consumeFree=true;freeMessage='Первая бесплатно: таймер 5 с, без эффектов'}}
 secretPayload=p;var token=null,mode='local';
 var pack=compactPayload(p);
-try{token=await saveSecretRemote(pack);mode='remote'}catch(e){if(e&&e.status>=400&&e.status<500){toast(e.status===403?'Нужен PRO или доступная бесплатная попытка':'Не удалось проверить доступ');return}
+try{token=await saveSecretRemote(pack);mode='remote'}catch(e){if(e&&e.status===401){toast('Войди по email, чтобы восстановить доступ');openAuthModal();return}
+if(e&&e.status>=400&&e.status<500){toast(e.status===403?'Нужен PRO или доступная бесплатная попытка':'Не удалось проверить доступ');return}
 if(PRO){toast('Для PRO нужна связь с сервером');return}
 try{token=await saveSecretLocal(pack);mode='local'}catch(e2){toast('Не удалось создать ссылку');return}}
 secretMode=mode;secretURL=location.href.split('#')[0]+'#s='+token;
@@ -623,6 +626,11 @@ NAVKEYS.builder='bday';
 function route(act,arg,el){switch(act){
 case 'home':closeAnim();closeSheets();clearInterval(revealIv);revealIv=null;cStarted=false;try{MUSIC.stop(0.6)}catch(e){}try{tgMainHide();tgBack(false)}catch(e){}try{history.replaceState(null,'',location.href.split('#')[0])}catch(e){}showView('home');renderLib();break;
 case 'theme':applyTheme(theme==='night'?'day':'night');toast(theme==='day'?'Дневная тема':'Ночная тема');break;
+case 'authOpen':openAuthModal();break;
+case 'authClose':closeAuthModal();break;
+case 'authRequest':requestEmailCode();break;
+case 'authVerify':verifyEmailCode();break;
+case 'authLogout':logoutAccount();break;
 case 'open':if(arg==='bday'||arg==='pro')openBuilder(arg);else if(arg==='secret'){showView('secret');updateSecretPreview();try{tgMain('🎁 Создать ссылку',function(){createSecret()})}catch(e){}}else if(arg==='tpl'){renderTpl();showView('tpl')}else if(arg==='lib'){renderLib();showView('lib')}break;
 case 'bBack':if($('#bData').style.display==='none'){showView('home');break}draftCache=B;$('#bFormat').style.display='block';$('#bData').style.display='none';showView('builder');break;
 case 'fmt':openData();break;
