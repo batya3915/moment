@@ -1334,6 +1334,7 @@ b.onclick=function(){var a=document.createElement('a');a.href=cn.toDataURL('imag
 box.firstChild.appendChild(b)}
 
 var secretPayload=null,secretURL='',secretMode='local',revealB=null,revealP=null,revealCn=null,revealIv=null,rTotal=10,rUnlock=0,cStarted=false,RC=326.726,secAnim='none',revealA='none',secEffect='none',revealE='none';
+var secretCreating=false;
 function setRing(f){var r=$('#rRing');if(r)r.style.strokeDashoffset=String(RC*(1-Math.max(0,Math.min(1,f))))}
 function readSecret(){var n=$('#sName').value.trim(),t=$('#sText').value.trim(),s=parseInt($('#sSec').value,10);
 if(!isFinite(s))s=10;s=Math.max(3,Math.min(3600,s));
@@ -1395,21 +1396,22 @@ secPrevCn.__card=sc;
 if(p.m==='date')lk.innerHTML='<div class="p-num">📅</div><div class="p-wait">откроется '+esc(fmtDateShort(p.at))+'</div>';
 else lk.innerHTML='<div class="p-num">'+p.d+'</div><div class="p-wait">отсчёт после заставки</div>';
 $$('#sPresets .preset').forEach(function(b){b.classList.toggle('on',parseInt(b.getAttribute('data-arg'),10)===p.d)})}
-async function createSecret(){var p=readSecret();if(!p.n||!p.t){toast('Заполни имя и текст');return}
+async function createSecret(){if(secretCreating)return;secretCreating=true;
+try{var p=readSecret();if(!p.n||!p.t){toast('Заполни имя и текст');return}
+var consumeFree=false,freeMessage='';
 if(!PRO){
 if(FREE_USED){showPaymentModal();return}
 if(p.m==='date'){
 if(p.at<=Date.now()){toast('Выбери дату в будущем');return}
 if(p.at-Date.now()>CFG.maxFreeDateDays*86400000){toast('Бесплатно — открытие не дальше чем через '+CFG.maxFreeDateDays+' дн.');return}
-FREE_USED=true;lsSet('freeUsed','true');
-toast('Первая бесплатно: открытие по дате')
+consumeFree=true;freeMessage='Первая бесплатно: открытие по дате'
 }else{
-p.d=Math.min(p.d,5);p.a='none';p.e='none';FREE_USED=true;lsSet('freeUsed','true');
-toast('Первая бесплатно: таймер 5 с, без эффектов')}}
+p.d=Math.min(p.d,5);p.a='none';p.e='none';consumeFree=true;freeMessage='Первая бесплатно: таймер 5 с, без эффектов'}}
 secretPayload=p;var token=null,mode='local';
 var pack=compactPayload(p);
 try{token=await saveSecretRemote(pack);mode='remote'}catch(e){try{token=await saveSecretLocal(pack);mode='local'}catch(e2){toast('Не удалось создать ссылку');return}}
 secretMode=mode;secretURL=location.href.split('#')[0]+'#s='+token;
+if(consumeFree){FREE_USED=true;lsSet('freeUsed','true');toast(freeMessage)}
 $('#sLink').textContent=secretURL;var L=secretURL.length,ok=L<600;
 $('#sMeta').innerHTML='<span class="dot" style="background:'+(ok?'var(--teal)':'var(--amber)')+'"></span>'+L+' символов · '+(mode==='remote'?'серверное хранение, текст не в ссылке':'ссылка зашифрована, ключ внутри');
 $('#sResult').style.display='block';drawQR(secretURL,$('#sQR'));
@@ -1420,7 +1422,8 @@ var dRows='<div class="drow"><span class="k">Имя</span><span class="v">'+esc(
 +'<div class="drow"><span class="k">Музыка</span><span class="v">'+(p.mu&&p.mu!=='none'?esc((MUSIC.themes[p.mu]||{n:p.mu}).n)+', гаснет через '+p.mf+' с':'без музыки')+'</span></div>'
 +'<div class="drow"><span class="k">Стиль</span><span class="v">'+esc((STYLES[p.s]||STYLES[0]).n)+'</span></div>';
 $('#sDiagBox').innerHTML=dRows;
-updateSecretPreview();burst(innerWidth/2,innerHeight*.4,60);$('#sResult').scrollIntoView({behavior:'smooth',block:'nearest'})}
+updateSecretPreview();burst(innerWidth/2,innerHeight*.4,60);$('#sResult').scrollIntoView({behavior:'smooth',block:'nearest'})
+}finally{secretCreating=false}}
 function renderReveal(p){revealP=p;revealA=p.a||'none';revealE=p.e||'none';cStarted=false;clearInterval(revealIv);revealIv=null;
 var dm=(p.m==='date');
 rTotal=(!dm&&typeof p.d==='number'&&p.d>0)?p.d:10;
@@ -1556,7 +1559,7 @@ case 'ldDel':if(drawerId)removeCards([drawerId]);break;
 }}
 document.addEventListener('click',function(e){var t=e.target;if(!t||!t.closest)return;var el=t.closest('[data-act]');if(!el)return;
 if(el.tagName==='INPUT'&&el.type==='checkbox')return;
-try{route(el.getAttribute('data-act'),el.getAttribute('data-arg'),el)}catch(err){toast('Ошибка: '+err.message)}});
+try{flushFieldUpdates();route(el.getAttribute('data-act'),el.getAttribute('data-arg'),el)}catch(err){toast('Ошибка: '+err.message)}});
 document.addEventListener('change',function(e){if(e.target.type==='checkbox'&&e.target.getAttribute('data-act')==='libSel'){var id=e.target.getAttribute('data-arg');if(e.target.checked)libState.sel[id]=1;else delete libState.sel[id];renderLib()}});
 
 function onField(e){var el=e.target;if(!el)return;try{
@@ -1571,8 +1574,11 @@ if(k==='tsize'||k==='veil'||k==='pblur')v=parseInt(v,10)||0;B[k]=v;
 if(k==='style'){B.ca='';B.cb='';var c=colors(B);$('#cA').value=c[0];$('#cB').value=c[1]}
 if(k==='tsize')$('#cSizeV').textContent=v+'%';if(k==='veil')$('#cVeilV').textContent=v+'%';if(k==='pblur')$('#cBlurV').textContent=v+'px';
 renderPreview()}}catch(err){toast('Ошибка: '+err.message)}}
-var fieldT=null;
-function scheduleField(e){if(e.type==='change'){onField(e);return}clearTimeout(fieldT);fieldT=setTimeout(function(){onField(e)},90)}
+var fieldTimers=new Map();
+function scheduleField(e){var el=e.target,timer=fieldTimers.get(el);if(timer)clearTimeout(timer);
+if(e.type==='change'){fieldTimers.delete(el);onField(e);return}
+fieldTimers.set(el,setTimeout(function(){fieldTimers.delete(el);onField(e)},90))}
+function flushFieldUpdates(){fieldTimers.forEach(function(timer,el){clearTimeout(timer);onField({target:el,type:'input'})});fieldTimers.clear()}
 document.addEventListener('input',scheduleField);document.addEventListener('change',scheduleField);
 
 var dragId=null;
@@ -1601,7 +1607,7 @@ try{init()}catch(e){toast('Ошибка запуска: '+e.message)}
 </script>
 <script>
 // ---- payment layer ----
-var paymentStatus={paid:lsGet('paid')==='true',freeUsed:lsGet('freeUsed')==='true'};
+var paymentStatus={paid:false,freeUsed:lsGet('freeUsed')==='true'};
 var paymentCheckInterval=null;
 
 async function checkPaymentStatus(){
@@ -1610,8 +1616,8 @@ const userId=lsGet('userId')||('user_'+Date.now()+'_'+Math.random().toString(36)
 if(!lsGet('userId'))lsSet('userId',userId);
 const r=await withTimeout(fetch(SERVER_URL+'?action=check-status&userId='+userId),6000);
 if(r.ok){const d=await r.json();
-paymentStatus.paid=paymentStatus.paid||d.paid||false;
-paymentStatus.freeUsed=paymentStatus.freeUsed||d.freeUsed||false}
+paymentStatus.paid=!!d.paid;
+paymentStatus.freeUsed=paymentStatus.freeUsed||!!d.freeUsed}
 }catch(e){}}
 
 async function createPayment(){
