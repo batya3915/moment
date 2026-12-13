@@ -23,7 +23,6 @@
 
 <header><div class="hwrap">
   <div class="logo" data-act="home"><div class="mark"><svg viewBox="0 0 100 100"><use href="#staricon"/></svg></div><h1>Момент</h1></div>
-  <button type="button" class="iconbtn" data-act="authOpen" id="accountBtn" aria-label="Войти по email" title="Войти по email">👤</button>
   <button type="button" class="iconbtn" data-act="theme" id="btnTheme" aria-label="Сменить тему">☀️</button>
   <button type="button" class="iconbtn" data-act="home" id="btnHome" style="display:none" aria-label="На главную">⌂</button>
 </div></header>
@@ -200,20 +199,6 @@
 <div style="font-size:11px;color:var(--muted);margin-top:12px" id="payVia">Оплата через ЮKassa</div>
 </div>
 </div><!-- /paymentModal -->
-<div class="payment-modal" id="authModal" role="dialog" aria-modal="true" aria-labelledby="authTitle">
-<div class="payment-box auth-box">
-<h3 id="authTitle">Вход и восстановление доступа</h3>
-<p id="authStatus" style="color:var(--muted);font-size:13px;margin:8px 0 16px">Укажите email — отправим одноразовый код. Он позволит восстановить PRO на другом устройстве.</p>
-<div id="authForm">
-  <div class="field"><label for="authEmail">Email</label><input id="authEmail" type="email" autocomplete="email" maxlength="254" placeholder="name@example.com"></div>
-  <button type="button" class="btn btn-primary" id="authSendBtn" data-act="authRequest">Отправить код</button>
-  <div class="field" id="authCodeField" style="display:none;margin-top:12px"><label for="authCode">Код из письма</label><input id="authCode" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="8 цифр"></div>
-  <button type="button" class="btn btn-primary" id="authVerifyBtn" data-act="authVerify" style="display:none">Подтвердить и войти</button>
-</div>
-<button type="button" class="btn btn-ghost" id="authLogoutBtn" data-act="authLogout" style="display:none;margin-top:12px">Выйти</button>
-<button type="button" class="btn btn-ghost" data-act="authClose" style="margin-top:8px">Закрыть</button>
-</div>
-</div><!-- /authModal -->
 <!-- ===== МОДУЛИ v3: музыка · AI-помощник · VK/Telegram ===== -->
 <script src="assets/modules.js"></script>
 <!-- ===== /МОДУЛИ v3 ===== -->

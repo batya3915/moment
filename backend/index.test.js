@@ -13,24 +13,15 @@ process.env.YOOKASSA_PRICE_RUB = '149';
 process.env.TG_BOT_TOKEN = 'test-telegram-token';
 process.env.TG_WEBHOOK_SECRET = 'test-webhook-secret';
 process.env.STARS_PRICE = '100';
-process.env.RESEND_API_KEY = 'test-resend-key';
-process.env.AUTH_FROM_EMAIL = 'Moment <login@example.test>';
-process.env.SESSION_SECRET = 'test-session-secret';
 
 const { handler } = require('./index');
 const objects = new Map();
 let createdPayment;
 let requestedYooKassaAmount;
 let verifiedYooKassaAmount;
-let sentEmailCode;
 
 global.fetch = async (input, options = {}) => {
   const url = new URL(input);
-  if (url.hostname === 'api.resend.com' && url.pathname === '/emails') {
-    const request = JSON.parse(options.body);
-    sentEmailCode = request.text.match(/Код входа: (\d{8})/)[1];
-    return new Response(JSON.stringify({ id: 'email-123' }), { status: 200 });
-  }
   if (url.hostname === 'storage.yandexcloud.net') {
     const key = url.pathname.split('/').slice(2).join('/');
     if (options.method === 'PUT') {
@@ -67,7 +58,6 @@ function request(action, { method = 'POST', body = {}, query = {}, headers = {} 
   return handler({
     httpMethod: method,
     headers,
-    requestContext: { identity: { sourceIp: '127.0.0.1' } },
     queryStringParameters: { action, ...query },
     body: JSON.stringify(body)
   });
@@ -88,105 +78,21 @@ function telegramInitData(user) {
   return params.toString();
 }
 
-function sessionHeaders(userId, email) {
-  const token = crypto.randomBytes(32).toString('base64url');
-  const hash = crypto.createHash('sha256').update(token).digest('hex');
-  objects.set('sessions/' + hash, JSON.stringify({
-    userId,
-    email,
-    expiresAt: Date.now() + 86400000
-  }));
-  return { Authorization: 'Bearer ' + token };
-}
-
 test.beforeEach(() => {
   objects.clear();
   createdPayment = null;
   requestedYooKassaAmount = null;
   verifiedYooKassaAmount = '149.00';
-  sentEmailCode = null;
-});
-
-test('email login restores the same account on a different device', async () => {
-  const email = 'person@example.test';
-  const originalId = 'acct_' + '1'.repeat(48);
-  const firstRequest = await request('auth-request', {
-    body: { email, userId: originalId }
-  });
-  assert.equal(firstRequest.statusCode, 200);
-  assert.match(sentEmailCode, /^\d{8}$/);
-
-  const firstLogin = await request('auth-verify', {
-    body: { email, code: sentEmailCode, userId: originalId }
-  });
-  const firstSession = await body(firstLogin);
-  assert.equal(firstSession.userId, originalId);
-
-  const digest = require('node:crypto').createHash('sha256').update(email).digest('hex');
-  const limit = JSON.parse(objects.get('auth-rate/' + digest));
-  limit.lastSentAt = Date.now() - 61000;
-  objects.set('auth-rate/' + digest, JSON.stringify(limit));
-
-  const otherDeviceId = 'acct_' + '2'.repeat(48);
-  const secondRequest = await request('auth-request', {
-    body: { email, userId: otherDeviceId }
-  });
-  assert.equal(secondRequest.statusCode, 200);
-  const secondLogin = await request('auth-verify', {
-    body: { email, code: sentEmailCode, userId: otherDeviceId }
-  });
-  const secondSession = await body(secondLogin);
-  assert.equal(secondSession.userId, originalId);
-  assert.notEqual(secondSession.sessionToken, firstSession.sessionToken);
-
-  const status = await request('check-status', {
-    headers: { Authorization: 'Bearer ' + secondSession.sessionToken },
-    body: { userId: originalId }
-  });
-  assert.equal(status.statusCode, 200);
-
-  const payment = await request('create-payment', {
-    headers: { Authorization: 'Bearer ' + secondSession.sessionToken },
-    body: { userId: originalId }
-  });
-  assert.equal(payment.statusCode, 200);
-
-  const unsigned = await request('check-status', { body: { userId: originalId } });
-  assert.equal(unsigned.statusCode, 401);
-});
-
-test('limits email code retries and repeat requests', async () => {
-  const email = 'limited@example.test';
-  const userId = 'acct_' + '3'.repeat(48);
-  const sent = await request('auth-request', { body: { email, userId } });
-  assert.equal(sent.statusCode, 200);
-
-  for (let attempt = 0; attempt < 5; attempt += 1) {
-    const invalid = await request('auth-verify', {
-      body: { email, code: '00000000', userId }
-    });
-    assert.equal(invalid.statusCode, 400);
-  }
-  const blocked = await request('auth-verify', {
-    body: { email, code: sentEmailCode, userId }
-  });
-  assert.equal(blocked.statusCode, 429);
-
-  const repeated = await request('auth-request', { body: { email, userId } });
-  assert.equal(repeated.statusCode, 429);
 });
 
 test('requires a valid account id and uses the server configured payment amount', async () => {
   const invalid = await request('create-payment', { body: { userId: 'somebody', amount: 1 } });
-  assert.equal(invalid.statusCode, 401);
+  assert.equal(invalid.statusCode, 400);
   const numericId = await request('create-payment', { body: { userId: '123456789' } });
-  assert.equal(numericId.statusCode, 401);
+  assert.equal(numericId.statusCode, 400);
 
   const accountId = 'acct_' + 'a'.repeat(48);
-  const result = await request('create-payment', {
-    body: { userId: accountId, amount: 1 },
-    headers: sessionHeaders(accountId, 'payer@example.test')
-  });
+  const result = await request('create-payment', { body: { userId: accountId, amount: 1 } });
   assert.equal(result.statusCode, 200);
   assert.deepEqual(requestedYooKassaAmount, { value: '149.00', currency: 'RUB' });
   assert.equal((await body(result)).paymentId, 'payment-123');
@@ -203,26 +109,19 @@ test('does not allow numeric Telegram IDs to authenticate web requests', async (
 
 test('payment status is only granted to the account that owns a verified payment', async () => {
   const accountId = 'acct_' + 'b'.repeat(48);
-  const headers = sessionHeaders(accountId, 'payer@example.test');
-  const created = await request('create-payment', { body: { userId: accountId }, headers });
-  assert.equal(created.statusCode, 200);
+  await request('create-payment', { body: { userId: accountId } });
 
-  const otherAccountId = 'acct_' + 'c'.repeat(48);
-  const otherHeaders = sessionHeaders(otherAccountId, 'other@example.test');
   const wrongOwner = await request('check-payment', {
-    query: { paymentId: 'payment-123' },
-    headers: otherHeaders
+    query: { paymentId: 'payment-123', userId: 'acct_' + 'c'.repeat(48) }
   });
   assert.equal((await body(wrongOwner)).paid, false);
 
   const verified = await request('check-payment', {
-    query: { paymentId: 'payment-123' },
-    headers
+    query: { paymentId: 'payment-123', userId: accountId }
   });
-  assert.equal(verified.statusCode, 200, verified.body);
-  assert.equal((await body(verified)).paid, true, verified.body);
+  assert.equal((await body(verified)).paid, true);
 
-  const status = await request('check-status', { body: { userId: accountId }, headers });
+  const status = await request('check-status', { body: { userId: accountId } });
   assert.equal((await body(status)).paid, true);
 });
 

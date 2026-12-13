@@ -279,9 +279,6 @@ background:radial-gradient(760px 480px at 50% 32%,var(--splash),transparent 62%)
 .payment-features{text-align:left;background:var(--bg2);border-radius:11px;padding:12px;margin:16px 0}
 .payment-features div{padding:6px 0;font-size:13px;color:var(--ink)}
 .payment-features div:before{content:'✓';color:var(--teal);font-weight:900;margin-right:8px}
-.auth-box{text-align:left}
-.auth-box h3{text-align:center}
-.auth-box .btn{width:100%}
 @keyframes fu{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
 @keyframes fi{from{opacity:0}to{opacity:1}}
 @keyframes bf{to{width:100%}}
