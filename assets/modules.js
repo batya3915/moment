@@ -283,7 +283,7 @@ var AI={
 };
 
 /* ---------------- ПЛАТФОРМЫ: VK / Telegram ---------------- */
-function myUserId(){var u=lsGet('userId');if(!u){u='user_'+Date.now()+'_'+Math.random().toString(36).slice(2,9);lsSet('userId',u)}return u}
+function myUserId(){var u=lsGet('userId');if(!/^acct_[\da-f]{48}$/i.test(u||'')){var b=new Uint8Array(24);if(!window.crypto||!crypto.getRandomValues)throw new Error('Безопасный идентификатор недоступен');crypto.getRandomValues(b);u='acct_'+Array.prototype.map.call(b,function(x){return x.toString(16).padStart(2,'0')}).join('');lsSet('userId',u)}return u}
 function detectPlatform(){
   try{var tg=window.Telegram&&window.Telegram.WebApp;if(tg&&tg.initData)PLAT.kind='tg'}catch(e){}
   if(PLAT.kind==='web'&&window.vkBridge)PLAT.kind='vk';
@@ -318,19 +318,23 @@ function tgBack(show,fn){
 async function payStars(){
   var tg=PLAT.tg;if(!tg){toast('Оплата Stars доступна только в Telegram');return}
   try{
-   var r=await withTimeout(fetch(SERVER_URL+'?action=stars-invoice',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({userId:myUserId(),plan:'pro',stars:CFG.proStars})}),8000);
+   var r=await withTimeout(fetch(SERVER_URL+'?action=stars-invoice',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({initData:tg.initData})}),8000);
    var d=await r.json();
    if(!d||!d.invoiceLink){toast('Не удалось создать счёт');return}
    try{tg.openInvoice(d.invoiceLink)}catch(e){window.location.href=d.invoiceLink}
   }catch(e){toast('Ошибка оплаты: сервер недоступен')}
 }
-async function checkStarsPaid(){
+async function checkStarsPaid(attempt){
+  attempt=attempt||0;
+  var tg=PLAT.tg;
+  if(!tg){toast('Не удалось проверить платёж');return}
   try{
-   var r=await withTimeout(fetch(SERVER_URL+'?action=stars-check&userId='+encodeURIComponent(myUserId())),8000);
+   var r=await withTimeout(fetch(SERVER_URL+'?action=stars-check',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({initData:tg&&tg.initData||''})}),8000);
    var d=await r.json();
    if(d&&d.paid){unlockPro();return}
+   if(attempt<14){setTimeout(function(){checkStarsPaid(attempt+1)},1000);return}
    toast('Платёж ещё обрабатывается');
-  }catch(e){toast('Не удалось проверить платёж')}
+  }catch(e){if(attempt<14){setTimeout(function(){checkStarsPaid(attempt+1)},1000);return}toast('Не удалось проверить платёж')}
 }
 function onStarsPaid(){
   var tg=PLAT.tg;
