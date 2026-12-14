@@ -1663,5 +1663,74 @@ document.addEventListener('visibilitychange',function(){
 if(document.visibilityState==='visible'&&lsGet('lastPaymentId')&&paymentStatus.paid!==true){startPaymentCheck()}});
 window.addEventListener('focus',function(){if(lsGet('lastPaymentId')&&paymentStatus.paid!==true){startPaymentCheck()}});
 </script>
+  <script>
+// ---- release v1 (VK) + VK button new style ----
+(function(){
+if(window.__releaseV1)return;window.__releaseV1=true;
+var VK='https://vk.ru/club243241758',TG='https://t.me/MomentofficialBot';
+var busy=false;
+function fixLinks(){
+var as=document.querySelectorAll('a');
+for(var i=0;i<as.length;i++){
+var t=(as[i].textContent||'');
+if(t.indexOf('Сообщество ВК')>-1){as[i].href=VK;as[i].target='_blank';as[i].rel='noopener'}
+else if(t.indexOf('Telegram')>-1&&as[i].getAttribute('href')==='#'){as[i].href=TG;as[i].target='_blank';as[i].rel='noopener';as[i].textContent='✈️ Наш бот в Telegram'}
+}}
+function fixNotify(){
+var bs=document.querySelectorAll('button');
+for(var i=0;i<bs.length;i++){
+if((bs[i].textContent||'').indexOf('Уведомить о запуске')>-1){
+var a=document.createElement('a');
+a.className=bs[i].className||'btn btn-primary';
+a.href=VK;a.target='_blank';a.rel='noopener';
+a.textContent='🔔 Уведомить о запуске';
+bs[i].parentNode.replaceChild(a,bs[i]);
+}}}
+function fixCopy(){
+var w=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT,null),n;
+while((n=w.nextNode())){
+var v=n.nodeValue;
+if(v.indexOf('50 ₽')>-1)n.nodeValue=v.split('50 ₽').join('149 ₽');
+if(v.indexOf('Таймер до 24 часов')>-1)n.nodeValue=v.split('Таймер до 24 часов').join('Таймер до 1 часа и открытие по дате');
+if(v.indexOf('сам текст не отдаётся')>-1)n.nodeValue=v.split('сам текст не отдаётся').join('текст скрыт заставкой');
+if(v.indexOf('Раньше срока — нельзя.')>-1)n.nodeValue=v.split('Раньше срока — нельзя.').join('До срока — только заставка.');
+}}
+function fixAmount(){
+if(window.__amtFixed)return;window.__amtFixed=true;
+var of=window.fetch;
+window.fetch=function(u,o){
+try{
+if(typeof u==='string'&&u.indexOf('action=create-payment')>-1&&o&&o.body){
+var b=JSON.parse(o.body);
+if(b&&typeof b.amount!=='undefined'){b.amount=149;o=Object.assign({},o,{body:JSON.stringify(b)})}
+}}catch(e){}
+return of.apply(this,[u,o])};
+}
+function paintVK(btn){
+if(btn.__vkPainted)return;btn.__vkPainted=true;
+btn.href=VK;btn.target='_blank';btn.rel='noopener';
+btn.setAttribute('aria-label','Сообщество ВКонтакте');
+btn.style.cssText='position:fixed;left:50%;bottom:calc(76px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:999;display:inline-flex;align-items:center;gap:8px;background:#0077FF;color:#fff;padding:10px 16px;border-radius:10px;font:600 14px/1 "VK Sans Text","VK Sans Display",-apple-system,"Segoe UI",Roboto,sans-serif;text-decoration:none;box-shadow:0 6px 18px rgba(0,119,255,.35);transition:filter .15s,transform .15s;animation:vkBtnIn .35s ease';
+btn.innerHTML='<span style="font-weight:800;letter-spacing:-.5px;font-size:15px">VK</span><span>Сообщество</span>';
+btn.onpointerdown=function(){btn.style.filter='brightness(.9)';btn.style.transform='translateX(-50%) scale(.97)'};
+btn.onpointerup=btn.onpointerleave=function(){btn.style.filter='';btn.style.transform='translateX(-50%) scale(1)'};
+btn.onmouseover=function(){btn.style.filter='brightness(1.06)'};
+btn.onmouseout=function(){btn.style.filter=''};
+}
+function addVK(){
+var st=document.getElementById('vkBtnStyle');
+if(!st){st=document.createElement('style');st.id='vkBtnStyle';st.textContent='@keyframes vkBtnIn{from{opacity:0;transform:translateX(-50%) translateY(12px)}to{opacity:1;transform:translateX(-50%) translateY(0)}}';document.head.appendChild(st)}
+var btn=document.getElementById('vkCommunityBtn');
+if(!btn){btn=document.createElement('a');btn.id='vkCommunityBtn';document.body.appendChild(btn)}
+paintVK(btn);
+}
+function run(){
+if(busy)return;busy=true;
+try{fixLinks();fixNotify();fixCopy();fixAmount();addVK()}catch(e){}
+busy=false}
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',run);else run();
+try{new MutationObserver(function(){setTimeout(run,60)}).observe(document.body,{childList:true,subtree:true,characterData:true})}catch(e){}
+})();
+  </script>
 </body>
 </html>
