@@ -1663,8 +1663,8 @@ document.addEventListener('visibilitychange',function(){
 if(document.visibilityState==='visible'&&lsGet('lastPaymentId')&&paymentStatus.paid!==true){startPaymentCheck()}});
 window.addEventListener('focus',function(){if(lsGet('lastPaymentId')&&paymentStatus.paid!==true){startPaymentCheck()}});
 </script>
-  <script>
-// ---- release v1 (VK) + VK button new style ----
+ <script>
+// ---- release v1 (VK) + VK button footer ----
 (function(){
 if(window.__releaseV1)return;window.__releaseV1=true;
 var VK='https://vk.ru/club243241758',TG='https://t.me/MomentofficialBot';
@@ -1707,30 +1707,41 @@ if(b&&typeof b.amount!=='undefined'){b.amount=149;o=Object.assign({},o,{body:JSO
 return of.apply(this,[u,o])};
 }
 function paintVK(btn){
-if(btn.__vkPainted)return;btn.__vkPainted=true;
 btn.href=VK;btn.target='_blank';btn.rel='noopener';
 btn.setAttribute('aria-label','Сообщество ВКонтакте');
-btn.style.cssText='position:fixed;left:50%;bottom:calc(76px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:999;display:inline-flex;align-items:center;gap:8px;background:#0077FF;color:#fff;padding:10px 16px;border-radius:10px;font:600 14px/1 "VK Sans Text","VK Sans Display",-apple-system,"Segoe UI",Roboto,sans-serif;text-decoration:none;box-shadow:0 6px 18px rgba(0,119,255,.35);transition:filter .15s,transform .15s;animation:vkBtnIn .35s ease';
+btn.style.cssText='display:flex;align-items:center;justify-content:center;gap:8px;width:max-content;margin:18px auto 14px;background:#0077FF;color:#fff;padding:11px 18px;border-radius:10px;font:600 14px/1 "VK Sans Text","VK Sans Display",-apple-system,"Segoe UI",Roboto,sans-serif;text-decoration:none;box-shadow:0 6px 18px rgba(0,119,255,.35);transition:filter .15s,transform .15s;animation:vkFadeIn .4s ease';
 btn.innerHTML='<span style="font-weight:800;letter-spacing:-.5px;font-size:15px">VK</span><span>Сообщество</span>';
-btn.onpointerdown=function(){btn.style.filter='brightness(.9)';btn.style.transform='translateX(-50%) scale(.97)'};
-btn.onpointerup=btn.onpointerleave=function(){btn.style.filter='';btn.style.transform='translateX(-50%) scale(1)'};
+btn.onpointerdown=function(){btn.style.filter='brightness(.9)';btn.style.transform='scale(.97)'};
+btn.onpointerup=btn.onpointerleave=function(){btn.style.filter='';btn.style.transform=''};
 btn.onmouseover=function(){btn.style.filter='brightness(1.06)'};
 btn.onmouseout=function(){btn.style.filter=''};
 }
-function addVK(){
-var st=document.getElementById('vkBtnStyle');
-if(!st){st=document.createElement('style');st.id='vkBtnStyle';st.textContent='@keyframes vkBtnIn{from{opacity:0;transform:translateX(-50%) translateY(12px)}to{opacity:1;transform:translateX(-50%) translateY(0)}}';document.head.appendChild(st)}
+function placeVK(){
 var btn=document.getElementById('vkCommunityBtn');
-if(!btn){btn=document.createElement('a');btn.id='vkCommunityBtn';document.body.appendChild(btn)}
+if(btn&&btn.__vkPlaced)return;
+var foot=null,all=document.body.querySelectorAll('*');
+for(var i=0;i<all.length;i++){
+var el=all[i];
+if((el.textContent||'').indexOf('разработано командой')>-1){
+if(!foot||el.textContent.length<foot.textContent.length)foot=el;
+}}
+if(!foot)return;
+while(foot.parentElement&&foot.parentElement!==document.body&&foot.parentElement.textContent.indexOf('разработано командой')>-1&&foot.parentElement.textContent.length<400)foot=foot.parentElement;
+if(!btn){btn=document.createElement('a');btn.id='vkCommunityBtn'}
+foot.parentNode.insertBefore(btn,foot);
+btn.__vkPlaced=true;
+var st=document.getElementById('vkBtnStyle');
+if(!st){st=document.createElement('style');st.id='vkBtnStyle';document.head.appendChild(st)}
+st.textContent='@keyframes vkFadeIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}';
 paintVK(btn);
 }
 function run(){
 if(busy)return;busy=true;
-try{fixLinks();fixNotify();fixCopy();fixAmount();addVK()}catch(e){}
+try{fixLinks();fixNotify();fixCopy();fixAmount();placeVK()}catch(e){}
 busy=false}
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',run);else run();
 try{new MutationObserver(function(){setTimeout(run,60)}).observe(document.body,{childList:true,subtree:true,characterData:true})}catch(e){}
 })();
-  </script>
+ </script>  
 </body>
 </html>
