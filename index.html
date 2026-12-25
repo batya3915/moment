@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#120d07">
+<script src="vk-bridge.min.js"></script>
 <title>Момент — поздравления в один клик</title>
 <style>
 :root{color-scheme:dark;
@@ -887,6 +888,10 @@ window.addEventListener('load',function(){setTimeout(initPlatform,60)});
     // ---- VK Mini App layer ----
 (function(){
 function vb(){return window.vkBridge||null}
+function inVK(){try{
+if(window.AndroidBridge||(window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.VKWebAppClose)||window.ReactNativeWebView)return true;
+if(window.parent!==window&&(/[?&]vk_app_id=/.test(location.search)||/[?&]vk_platform=/.test(location.search)||/^https:\/\/([a-z0-9-]+\.)*vk\.(com|ru)\//i.test(document.referrer)))return true;
+}catch(e){}return false}
 function sup(m){var b=vb();if(!b)return false;
 try{return typeof b.supports==='function'?b.supports(m):true}catch(e){return true}}
 function send(m,p){var b=vb();if(!b||!sup(m))return Promise.resolve(null);
@@ -902,7 +907,7 @@ try{new MutationObserver(syncVK).observe(document.documentElement,{attributes:tr
 window.addEventListener('load',function(){
 syncVK();
 var os=shareText;
-shareText=function(ti,te){if(sup('VKWebAppShare')){
+shareText=function(ti,te){if(inVK()&&sup('VKWebAppShare')){
 return send('VKWebAppShare',{link:te}).then(function(r){return r===null?os(ti,te):r})}
 return os(ti,te)};
 var ob=burst;
